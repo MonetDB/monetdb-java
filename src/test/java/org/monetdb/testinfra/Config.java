@@ -13,8 +13,10 @@ package org.monetdb.testinfra;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.UnknownHostException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -49,6 +51,9 @@ public class Config {
 	public static final String TLSTESTER_PROPERTY = "test.tlstester";
 	public static final String TLSTESTER_ENVVAR = "MONETDB_TLSTESTER";
 
+	public static final String TLSTESTER_ALTHOST_PROPERTY = "test.tlstester.althost";
+	public static final String TLSTESTER_ALTHOST_ENVVAR = "MONETDB_TLSTESTER_ALTHOST";
+
 	public static final String TLSTEST_KNOWNGOOD_PROPERTY = "test.tls.goodurl";
 	public static final String TLSTEST_KNOWNGOOD_ENVVAR = "MONETDB_TLS_GOODURL";
 	public static final String TLSTEST_KNOWNGOOD_DEFAULT = "jdbc:monetdbs://monetdb.ergates.nl/demo";
@@ -63,6 +68,7 @@ public class Config {
 	// only access these while synchronized on cachedConfigFile:
 	private static final Properties cachedConfigFile = new Properties();
 	private static boolean configLoaded = false;
+	private static String cachedAltHost = null;
 
 	private static String lookup(String propName, String envName, String defaultValue) {
 		String value;
@@ -169,6 +175,61 @@ public class Config {
 		String addr = getTLSTester();
 		String host = parseTLSTester(addr, 1);
 		return host != null ? host : "localhost";
+	}
+
+	public static String getTesterAltHost() {
+		String altHost = lookup(TLSTESTER_ALTHOST_PROPERTY, TLSTESTER_ALTHOST_ENVVAR, null);
+		if (altHost != null && !altHost.isEmpty())
+			return altHost;
+
+		synchronized (cachedConfigFile) {
+			if (cachedAltHost == null) {
+				cachedAltHost = tryPickAltHost(getTesterHost());
+			}
+		}
+		if (cachedAltHost == null)
+			fail("Could not guess alt tls tester alt host, please set " + TLSTESTER_ALTHOST_PROPERTY + " or $" + TLSTESTER_ALTHOST_ENVVAR + " directly");
+		return cachedAltHost;
+	}
+
+	private static String tryPickAltHost(String testerHost) {
+		String[] candidates = new String[] {
+				"localhost.localdomain",
+				"localhost4",
+				"localhost6",
+				"ip4-localhost",
+				"ip6-localhost",
+				"localhost.local",
+				"alias.localhost",
+				"127.0.0.1",
+		};
+
+		InetAddress[] testerHostAddresses;
+		try {
+			testerHostAddresses = InetAddress.getAllByName(testerHost);
+		} catch (UnknownHostException e) {
+			fail("Unable to resolve tester host: " + testerHost + ": " + e.getMessage());
+			// unreachable
+			testerHostAddresses = null;
+		}
+
+		for (String candidate : candidates) {
+			try {
+				InetAddress[] addrs = InetAddress.getAllByName(candidate);
+				for (InetAddress addr : addrs) {
+					for (InetAddress ta : testerHostAddresses) {
+						if (addr.equals(ta)) {
+							// found an alias
+							return candidate;
+						}
+					}
+				}
+			} catch (UnknownHostException e) {
+				continue;
+			}
+		}
+
+		return null;
 	}
 
 	private static String addDefaultCredentials(String rawURL) {

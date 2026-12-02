@@ -225,8 +225,7 @@ public class TLSTests {
 	@Test
 	public void test_refuse_wrong_host() throws IOException, SQLException, ValidationError {
 		String host = Config.getTesterHost();
-		Assumptions.assumeTrue(host.equals("localhost"));
-		String altHost = "localhost.localdomain";
+		String altHost = Config.getTesterAltHost();
 		target("server1");
 		parms.setHost(altHost);
 		setFile(Parameter.CERT, "/ca1.crt");
